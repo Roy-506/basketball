@@ -1500,9 +1500,9 @@ function translateNode(root) {
 function applyLanguage(language) {
   currentLanguage = language === 'en' ? 'en' : 'zh';
   localStorage.setItem(LANGUAGE_KEY, currentLanguage);
-  translateNode(document.body);
   if (typeof updateAccountButton === 'function') updateAccountButton();
   if (typeof renderAll === 'function') renderAll();
+  translateNode(document.body);
   toast(currentLanguage === 'en' ? 'Language changed to English' : '已切換為繁體中文', 'info');
 }
 function freshState() {
@@ -1778,6 +1778,7 @@ function switchTab(tab) {
   document.querySelectorAll('.nav-item').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   setBg(tab);
   renderAll();
+  translateNode(document.body);
   sfx.click();
 }
 
@@ -2040,7 +2041,6 @@ function renderAll() {
   if (curTab==='gacha') renderGacha();
   if (curTab==='roster') renderRoster();
   if (curTab==='quests') renderQuests();
-  translateNode(document.body);
 }
 
 // ============================================================================
@@ -4546,14 +4546,6 @@ window.onload = function() {
   renderAll();
   updateAccountButton();
   translateNode(document.body);
-  if (window.MutationObserver) {
-    window.languageObserver = new MutationObserver(records => {
-      records.forEach(record => {
-        record.addedNodes.forEach(node => translateNode(node));
-      });
-    });
-    window.languageObserver.observe(document.body, { childList: true, subtree: true });
-  }
   lobbyLoop();
   if (!activeAccount) openAuthModal(getAccounts().length ? 'login' : 'register');
 };
