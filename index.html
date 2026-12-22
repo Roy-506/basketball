@@ -507,6 +507,7 @@
         <span class="w-2 h-2 rotate-45 bg-purple-400"></span>
         <span id="resDust">0</span>
       </div>
+      <button id="languageBtn" class="h-8 px-2.5 bg-[#141923] border border-white/10 hover:bg-white/10 text-xs font-black text-slate-200 cut-sm shrink-0" title="Language / 語言">EN</button>
       <button id="accountBtn" class="h-8 px-2.5 bg-[#141923] border border-white/10 hover:bg-white/10 text-xs font-bold text-slate-200 cut-sm shrink-0" title="帳號登入">未登入</button>
       <button id="redeemBtn" class="px-2.5 h-8 bg-[#f4c44e]/15 hover:bg-[#f4c44e]/25 border border-[#f4c44e]/50 text-[#f4c44e] text-xs font-black tracking-wide cut-sm shrink-0" title="輸入兌換碼領取獎勵">兌換碼</button>
       <button id="muteBtn" class="w-8 h-8 bg-[#141923] border border-white/10 hover:bg-white/10 flex items-center justify-center text-slate-200" title="音效開關"></button>
@@ -1378,8 +1379,132 @@ const LEGACY_SAVE_KEY = 'ignite3v3_save_v2';
 const ACCOUNT_SAVE_PREFIX = 'ignite3v3_account_save_v1:';
 const AUTH_KEY = 'ignite3v3_accounts_v1';
 const ACCOUNT_SESSION_KEY = 'ignite3v3_current_account';
+const LANGUAGE_KEY = 'ignite3v3_language';
 let activeSaveKey = LEGACY_SAVE_KEY;
 let activeAccount = '';
+
+const I18N = {
+  '大廳': 'Lobby',
+  '街頭聯賽': 'Street League',
+  '星耀招募': 'Star Recruit',
+  '陣容命座': 'Team & Constellations',
+  '任務商店': 'Quests & Shop',
+  '每日補給': 'Daily Supply',
+  '領取補給': 'Claim Supply',
+  '今日已領': 'Claimed Today',
+  '兌換碼': 'Redeem Code',
+  '未登入': 'Not Logged In',
+  '帳號登入': 'Player Login',
+  '設定': 'Settings',
+  '音效開關': 'Sound',
+  '圖鑑收集': 'Collection',
+  '累計勝場': 'Total Wins',
+  '總招募數': 'Total Recruits',
+  'TING?': 'TING?',
+  '玩家登入': 'Player Login',
+  '註冊玩家帳號': 'Create Player Account',
+  '每位玩家可建立自己的帳號與進度存檔。': 'Each player can create their own account and save progress.',
+  '登入': 'Log In',
+  '註冊帳號': 'Register',
+  '建立帳號': 'Create Account',
+  '帳號': 'Username',
+  '密碼': 'Password',
+  '確認密碼': 'Confirm Password',
+  '請輸入帳號': 'Enter username',
+  '請輸入密碼': 'Enter password',
+  '再次輸入密碼': 'Enter password again',
+  '設定與存檔': 'Settings & Save',
+  '所有進度自動保存在本地瀏覽器中。': 'All progress is automatically saved in this browser.',
+  '目前玩家帳號': 'Current Player Account',
+  '登出': 'Log Out',
+  '帳號資料與進度只保存在此瀏覽器。': 'Account data and progress are saved only in this browser.',
+  '領取測試鑽石 +1600': 'Claim Test Gems +1600',
+  '測試鑑石已領取': 'Test gems already claimed',
+  '測試鑽石已領取': 'Test gems already claimed',
+  '重置所有存檔': 'Reset All Save Data',
+  '輸入兌換碼領取獎勵': 'Enter a redeem code to claim rewards',
+  '輸入兌換碼': 'Enter Redeem Code',
+  '請輸入兌換碼': 'Enter redeem code',
+  '立即兌換': 'Redeem',
+  '資訊': 'Information',
+  '招募紀錄': 'Recruit History',
+  '招募機率': 'Recruit Rates',
+  '成就任務': 'Achievements',
+  '星塵兌換所': 'Stardust Exchange',
+  '持有星塵': 'Owned Stardust',
+  '7日連續登入補給': '7-Day Login Supply',
+  '全部': 'All',
+  '全部位置': 'All Positions',
+  '比賽勝利': 'Victory',
+  '比賽失敗': 'Defeat',
+  '再戰一場': 'Play Again',
+  '返回賽區': 'Back to League',
+  '確認收下': 'Confirm',
+  '全部翻開': 'Reveal All',
+  '招募結果': 'Recruit Results',
+  '點擊卡背翻開，或按全部翻開': 'Tap a card to reveal it, or reveal all',
+  '開啟': 'Open',
+  '返回': 'Back',
+};
+const REVERSE_I18N = Object.fromEntries(Object.entries(I18N).map(([zh, en]) => [en, zh]));
+let currentLanguage = localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'zh';
+const originalText = new WeakMap();
+const originalAttributes = new WeakMap();
+
+function translateString(text) {
+  if (!text) return text;
+  if (currentLanguage === 'en') {
+    if (I18N[text]) return I18N[text];
+  } else if (REVERSE_I18N[text]) {
+    return REVERSE_I18N[text];
+  }
+  let result = text;
+  if (currentLanguage === 'en') {
+    const keys = Object.keys(I18N).sort((a, b) => b.length - a.length);
+    for (const key of keys) {
+      if (key.length >= 2) result = result.split(key).join(I18N[key]);
+    }
+  } else {
+    const keys = Object.keys(REVERSE_I18N).sort((a, b) => b.length - a.length);
+    for (const key of keys) {
+      if (key.length >= 2) result = result.split(key).join(REVERSE_I18N[key]);
+    }
+  }
+  return result;
+}
+function translateNode(root) {
+  if (!root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = walker.nextNode())) {
+    if (!originalText.has(node)) originalText.set(node, node.nodeValue);
+    node.nodeValue = translateString(originalText.get(node));
+  }
+  const all = root.nodeType === Node.ELEMENT_NODE ? [root, ...root.querySelectorAll('*')] : [...root.querySelectorAll('*')];
+  all.forEach(el => {
+    ['title', 'placeholder', 'aria-label'].forEach(attr => {
+      if (!el.hasAttribute(attr) || el.closest('script,style')) return;
+      if (!originalAttributes.has(el)) originalAttributes.set(el, {});
+      const originals = originalAttributes.get(el);
+      if (!Object.prototype.hasOwnProperty.call(originals, attr)) originals[attr] = el.getAttribute(attr);
+      el.setAttribute(attr, translateString(originals[attr]));
+    });
+  });
+  document.documentElement.lang = currentLanguage === 'en' ? 'en' : 'zh-Hant';
+  const langBtn = document.getElementById('languageBtn');
+  if (langBtn) {
+    langBtn.textContent = currentLanguage === 'en' ? '中文' : 'EN';
+    langBtn.title = currentLanguage === 'en' ? 'Switch to Traditional Chinese' : 'Switch to English';
+  }
+}
+function applyLanguage(language) {
+  currentLanguage = language === 'en' ? 'en' : 'zh';
+  localStorage.setItem(LANGUAGE_KEY, currentLanguage);
+  translateNode(document.body);
+  if (typeof updateAccountButton === 'function') updateAccountButton();
+  if (typeof renderAll === 'function') renderAll();
+  toast(currentLanguage === 'en' ? 'Language changed to English' : '已切換為繁體中文', 'info');
+}
 function freshState() {
   return {
     gems: 4800, coins: 12000, dust: 40,
@@ -1462,6 +1587,7 @@ function setAuthMode(mode) {
   document.getElementById('authRegisterTab').className = `py-2 text-sm font-black ${register ? 'btn-action' : 'btn-ghost'}`;
   document.getElementById('authMsg').textContent = '';
   document.getElementById('authPasswordConfirm').value = '';
+  translateNode(document.getElementById('authModal'));
 }
 function openAuthModal(mode) {
   document.getElementById('authUsername').value = activeAccount || '';
@@ -1914,6 +2040,7 @@ function renderAll() {
   if (curTab==='gacha') renderGacha();
   if (curTab==='roster') renderRoster();
   if (curTab==='quests') renderQuests();
+  translateNode(document.body);
 }
 
 // ============================================================================
@@ -4153,6 +4280,9 @@ function bindEvents() {
   document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.goto)));
   document.getElementById('brandBtn').addEventListener('click',()=>switchTab('lobby'));
   document.getElementById('quickCheckinBtn').addEventListener('click', claimLogin);
+  document.getElementById('languageBtn').addEventListener('click',()=>{
+    applyLanguage(currentLanguage === 'en' ? 'zh' : 'en');
+  });
   document.getElementById('accountBtn').addEventListener('click',()=>openAuthModal(activeAccount ? 'login' : (getAccounts().length ? 'login' : 'register')));
 
   document.getElementById('muteBtn').addEventListener('click',()=>{ sfx.muted=!sfx.muted; state.muted=sfx.muted; saveState(); renderTop(); });
@@ -4415,6 +4545,18 @@ window.onload = function() {
   setBg('lobby');
   renderAll();
   updateAccountButton();
+  translateNode(document.body);
+  if (window.MutationObserver) {
+    window.languageObserver = new MutationObserver(records => {
+      records.forEach(record => {
+        record.addedNodes.forEach(node => translateNode(node));
+        if (record.type === 'characterData' && record.target.parentNode) {
+          translateNode(record.target.parentNode);
+        }
+      });
+    });
+    window.languageObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
   lobbyLoop();
   if (!activeAccount) openAuthModal(getAccounts().length ? 'login' : 'register');
 };
