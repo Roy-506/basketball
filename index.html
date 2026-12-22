@@ -4550,12 +4550,9 @@ window.onload = function() {
     window.languageObserver = new MutationObserver(records => {
       records.forEach(record => {
         record.addedNodes.forEach(node => translateNode(node));
-        if (record.type === 'characterData' && record.target.parentNode) {
-          translateNode(record.target.parentNode);
-        }
       });
     });
-    window.languageObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+    window.languageObserver.observe(document.body, { childList: true, subtree: true });
   }
   lobbyLoop();
   if (!activeAccount) openAuthModal(getAccounts().length ? 'login' : 'register');
