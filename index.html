@@ -507,6 +507,7 @@
         <span class="w-2 h-2 rotate-45 bg-purple-400"></span>
         <span id="resDust">0</span>
       </div>
+      <button id="accountBtn" class="h-8 px-2.5 bg-[#141923] border border-white/10 hover:bg-white/10 text-xs font-bold text-slate-200 cut-sm shrink-0" title="帳號登入">未登入</button>
       <button id="redeemBtn" class="px-2.5 h-8 bg-[#f4c44e]/15 hover:bg-[#f4c44e]/25 border border-[#f4c44e]/50 text-[#f4c44e] text-xs font-black tracking-wide cut-sm shrink-0" title="輸入兌換碼領取獎勵">兌換碼</button>
       <button id="muteBtn" class="w-8 h-8 bg-[#141923] border border-white/10 hover:bg-white/10 flex items-center justify-center text-slate-200" title="音效開關"></button>
       <button id="settingsBtn" class="w-8 h-8 bg-[#141923] border border-white/10 hover:bg-white/10 flex items-center justify-center text-slate-200" title="設定">
@@ -944,6 +945,41 @@
   </div>
 </div>
 
+<!-- Account Login Modal -->
+<div id="authModal" class="hidden fixed inset-0 z-[80] bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+  <div class="plate-solid max-w-md w-full p-6 relative cut-corner border-t-4 border-t-[#ff6b1a] space-y-4">
+    <button id="closeAuthModal" class="absolute top-3 right-3 w-8 h-8 bg-white/10 hover:bg-white/20 font-bold text-sm">✕</button>
+    <div>
+      <div class="font-sport text-xs tracking-[0.22em] text-[#ff6b1a] font-bold">PLAYER ACCOUNT</div>
+      <h3 id="authTitle" class="text-2xl font-black mt-0.5">玩家登入</h3>
+      <p class="text-xs text-slate-400 mt-1">每位玩家可建立自己的帳號與進度存檔。</p>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <button id="authLoginTab" class="py-2 text-sm font-black btn-action">登入</button>
+      <button id="authRegisterTab" class="py-2 text-sm font-black btn-ghost">註冊帳號</button>
+    </div>
+    <div class="space-y-3">
+      <div>
+        <label for="authUsername" class="block text-xs text-slate-400 mb-1">帳號</label>
+        <input id="authUsername" type="text" maxlength="20" autocomplete="username" placeholder="請輸入帳號"
+          class="w-full px-3.5 py-3 bg-black/60 border border-white/20 focus:border-[#ff6b1a] outline-none text-white">
+      </div>
+      <div>
+        <label for="authPassword" class="block text-xs text-slate-400 mb-1">密碼</label>
+        <input id="authPassword" type="password" maxlength="64" autocomplete="current-password" placeholder="請輸入密碼"
+          class="w-full px-3.5 py-3 bg-black/60 border border-white/20 focus:border-[#ff6b1a] outline-none text-white">
+      </div>
+      <div id="authConfirmWrap" class="hidden">
+        <label for="authPasswordConfirm" class="block text-xs text-slate-400 mb-1">確認密碼</label>
+        <input id="authPasswordConfirm" type="password" maxlength="64" autocomplete="new-password" placeholder="再次輸入密碼"
+          class="w-full px-3.5 py-3 bg-black/60 border border-white/20 focus:border-[#ff6b1a] outline-none text-white">
+      </div>
+      <button id="authSubmitBtn" class="w-full py-3 btn-action text-sm cut-sm">登入</button>
+      <div id="authMsg" class="text-xs font-bold min-h-[18px]"></div>
+    </div>
+  </div>
+</div>
+
 <!-- SP Selector Chest Modal -->
 <div id="spChestModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
   <div class="plate-solid max-w-2xl w-full p-6 relative cut-corner border-t-4 border-t-[#f4c44e] space-y-4">
@@ -1338,7 +1374,12 @@ const sfx = new Sound();
 // ============================================================================
 // 3. STATE & STORAGE
 // ============================================================================
-const SAVE_KEY = 'ignite3v3_save_v2';
+const LEGACY_SAVE_KEY = 'ignite3v3_save_v2';
+const ACCOUNT_SAVE_PREFIX = 'ignite3v3_account_save_v1:';
+const AUTH_KEY = 'ignite3v3_accounts_v1';
+const ACCOUNT_SESSION_KEY = 'ignite3v3_current_account';
+let activeSaveKey = LEGACY_SAVE_KEY;
+let activeAccount = '';
 function freshState() {
   return {
     gems: 4800, coins: 12000, dust: 40,
@@ -1363,7 +1404,7 @@ function freshState() {
 let state = freshState();
 function loadState() {
   try {
-    const raw = localStorage.getItem(SAVE_KEY);
+    const raw = localStorage.getItem(activeSaveKey);
     if (raw) {
       const p = JSON.parse(raw);
       state = { ...freshState(), ...p, stats: { ...freshState().stats, ...(p.stats||{}) } };
@@ -1371,7 +1412,156 @@ function loadState() {
     }
   } catch(e){}
 }
-function saveState() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch(e){} }
+function saveState() { try { localStorage.setItem(activeSaveKey, JSON.stringify(state)); } catch(e){} }
+
+function getAccounts() {
+  try { return JSON.parse(localStorage.getItem(AUTH_KEY) || '[]'); }
+  catch(e) { return []; }
+}
+function saveAccounts(accounts) {
+  localStorage.setItem(AUTH_KEY, JSON.stringify(accounts));
+}
+function makeSalt() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+}
+async function hashPassword(password, salt) {
+  if (window.crypto && crypto.subtle) {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(password),
+      'PBKDF2',
+      false,
+      ['deriveBits']
+    );
+    const bits = await crypto.subtle.deriveBits({
+      name: 'PBKDF2',
+      salt: new TextEncoder().encode(salt),
+      iterations: 100000,
+      hash: 'SHA-256'
+    }, key, 256);
+    return Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2, '0')).join('');
+  }
+  let hash = 2166136261;
+  const text = salt + ':' + password;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return ('fallback-' + (hash >>> 0).toString(16).padStart(8, '0'));
+}
+function setAuthMode(mode) {
+  const register = mode === 'register';
+  document.getElementById('authTitle').textContent = register ? '註冊玩家帳號' : '玩家登入';
+  document.getElementById('authPassword').autocomplete = register ? 'new-password' : 'current-password';
+  document.getElementById('authConfirmWrap').classList.toggle('hidden', !register);
+  document.getElementById('authSubmitBtn').textContent = register ? '建立帳號' : '登入';
+  document.getElementById('authSubmitBtn').dataset.mode = mode;
+  document.getElementById('authLoginTab').className = `py-2 text-sm font-black ${register ? 'btn-ghost' : 'btn-action'}`;
+  document.getElementById('authRegisterTab').className = `py-2 text-sm font-black ${register ? 'btn-action' : 'btn-ghost'}`;
+  document.getElementById('authMsg').textContent = '';
+  document.getElementById('authPasswordConfirm').value = '';
+}
+function openAuthModal(mode) {
+  document.getElementById('authUsername').value = activeAccount || '';
+  document.getElementById('authPassword').value = '';
+  document.getElementById('authPasswordConfirm').value = '';
+  setAuthMode(mode || (getAccounts().length ? 'login' : 'register'));
+  document.getElementById('authModal').classList.remove('hidden');
+  setTimeout(() => document.getElementById(activeAccount ? 'authPassword' : 'authUsername').focus(), 50);
+}
+function closeAuthModal() {
+  document.getElementById('authModal').classList.add('hidden');
+}
+function updateAccountButton() {
+  const btn = document.getElementById('accountBtn');
+  if (!btn) return;
+  btn.textContent = activeAccount ? activeAccount : '未登入';
+  btn.title = activeAccount ? `目前帳號：${activeAccount}（點擊切換帳號）` : '帳號登入';
+}
+async function submitAuth() {
+  const mode = document.getElementById('authSubmitBtn').dataset.mode || 'login';
+  const username = document.getElementById('authUsername').value.trim();
+  const password = document.getElementById('authPassword').value;
+  const confirm = document.getElementById('authPasswordConfirm').value;
+  const msg = document.getElementById('authMsg');
+  if (!/^[\u4e00-\u9fa5A-Za-z0-9_-]{2,20}$/.test(username)) {
+    msg.textContent = '帳號需為 2～20 字，可包含中文、英文、數字、底線或連字號';
+    msg.className = 'text-xs font-bold text-rose-400';
+    return;
+  }
+  if (password.length < 4) {
+    msg.textContent = '密碼至少需要 4 個字元';
+    msg.className = 'text-xs font-bold text-rose-400';
+    return;
+  }
+  const accounts = getAccounts();
+  if (mode === 'register') {
+    if (password !== confirm) {
+      msg.textContent = '兩次輸入的密碼不一致';
+      msg.className = 'text-xs font-bold text-rose-400';
+      return;
+    }
+    if (accounts.some(a => a.username === username)) {
+      msg.textContent = '此帳號已存在';
+      msg.className = 'text-xs font-bold text-rose-400';
+      return;
+    }
+    const salt = makeSalt();
+    const passwordHash = await hashPassword(password, salt);
+    accounts.push({ username, salt, passwordHash, createdAt: new Date().toISOString() });
+    saveAccounts(accounts);
+    activeAccount = username;
+    activeSaveKey = ACCOUNT_SAVE_PREFIX + username;
+    const legacyRaw = localStorage.getItem(LEGACY_SAVE_KEY);
+    if (legacyRaw) {
+      localStorage.setItem(activeSaveKey, legacyRaw);
+      localStorage.removeItem(LEGACY_SAVE_KEY);
+    } else {
+      state = freshState();
+      saveState();
+    }
+    sessionStorage.setItem(ACCOUNT_SESSION_KEY, username);
+    loadState();
+  } else {
+    const account = accounts.find(a => a.username === username);
+    if (!account) {
+      msg.textContent = '找不到此帳號';
+      msg.className = 'text-xs font-bold text-rose-400';
+      return;
+    }
+    const passwordHash = await hashPassword(password, account.salt);
+    if (passwordHash !== account.passwordHash) {
+      msg.textContent = '帳號或密碼錯誤';
+      msg.className = 'text-xs font-bold text-rose-400';
+      return;
+    }
+    activeAccount = username;
+    activeSaveKey = ACCOUNT_SAVE_PREFIX + username;
+    sessionStorage.setItem(ACCOUNT_SESSION_KEY, username);
+    state = freshState();
+    loadState();
+  }
+  closeAuthModal();
+  updateAccountButton();
+  renderAll();
+  sfx.jackpot();
+  toast(mode === 'register' ? '帳號建立完成' : '登入成功', 'ok');
+}
+function logoutAccount() {
+  saveState();
+  sessionStorage.removeItem(ACCOUNT_SESSION_KEY);
+  activeAccount = '';
+  activeSaveKey = LEGACY_SAVE_KEY;
+  state = freshState();
+  loadState();
+  updateAccountButton();
+  renderAll();
+  closeAuthModal();
+  toast('已登出，請重新登入或註冊帳號', 'info');
+  openAuthModal(getAccounts().length ? 'login' : 'register');
+}
 
 function claimTestGems() {
   if (state.testGemsClaimed) {
@@ -1390,6 +1580,18 @@ function settingsModalHtml() {
   const claimed = state.testGemsClaimed;
   return `
     <p class="text-slate-300">所有進度自動保存在本地瀏覽器中。</p>
+    <div class="p-3 bg-black/40 border border-white/10 space-y-2">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="text-[10px] text-slate-400">目前玩家帳號</div>
+          <div class="font-bold ${activeAccount ? 'text-[#f4c44e]' : 'text-slate-300'}">${activeAccount ? activeAccount : '未登入'}</div>
+        </div>
+        <button onclick="${activeAccount ? 'logoutAccount()' : `openAuthModal('${getAccounts().length ? 'login' : 'register'}')`}" class="${activeAccount ? 'bg-rose-950 border border-rose-500/40 text-rose-200' : 'btn-action'} px-3 py-2 text-xs cut-sm">
+          ${activeAccount ? '登出' : '登入 / 註冊'}
+        </button>
+      </div>
+      <p class="text-[10px] text-slate-500">帳號資料與進度只保存在此瀏覽器。</p>
+    </div>
     <button onclick="claimTestGems()" class="w-full py-2.5 ${claimed ? 'bg-slate-800 border border-white/10 text-slate-400 cursor-not-allowed' : 'btn-action'} text-sm" ${claimed ? 'disabled' : ''}>
       ${claimed ? '測試鑽石已領取' : '領取測試鑽石 +1600'}
     </button>
@@ -3951,6 +4153,7 @@ function bindEvents() {
   document.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>switchTab(b.dataset.goto)));
   document.getElementById('brandBtn').addEventListener('click',()=>switchTab('lobby'));
   document.getElementById('quickCheckinBtn').addEventListener('click', claimLogin);
+  document.getElementById('accountBtn').addEventListener('click',()=>openAuthModal(activeAccount ? 'login' : (getAccounts().length ? 'login' : 'register')));
 
   document.getElementById('muteBtn').addEventListener('click',()=>{ sfx.muted=!sfx.muted; state.muted=sfx.muted; saveState(); renderTop(); });
   document.getElementById('settingsBtn').addEventListener('click',()=>{
@@ -4125,6 +4328,13 @@ function bindEvents() {
   document.getElementById('spChestModal').addEventListener('click',e=>{ if(e.target.id==='spChestModal') e.currentTarget.classList.add('hidden'); });
   document.getElementById('closeInfoModal').addEventListener('click',()=>document.getElementById('infoModal').classList.add('hidden'));
   document.getElementById('infoModal').addEventListener('click',e=>{ if(e.target.id==='infoModal') e.currentTarget.classList.add('hidden'); });
+  document.getElementById('closeAuthModal').addEventListener('click',closeAuthModal);
+  document.getElementById('authModal').addEventListener('click',e=>{ if(e.target.id==='authModal') closeAuthModal(); });
+  document.getElementById('authLoginTab').addEventListener('click',()=>setAuthMode('login'));
+  document.getElementById('authRegisterTab').addEventListener('click',()=>setAuthMode('register'));
+  document.getElementById('authSubmitBtn').addEventListener('click',submitAuth);
+  document.getElementById('authPassword').addEventListener('keydown',e=>{ if(e.key==='Enter') submitAuth(); });
+  document.getElementById('authPasswordConfirm').addEventListener('keydown',e=>{ if(e.key==='Enter') submitAuth(); });
   window.addEventListener('resize', resizeCourt);
 }
 
@@ -4191,7 +4401,22 @@ function lobbyLoop() {
 }
 
 window.onload = function() {
-  loadState(); preloadImgs(); bindEvents(); setBg('lobby'); renderAll(); lobbyLoop();
+  const sessionAccount = sessionStorage.getItem(ACCOUNT_SESSION_KEY);
+  if (sessionAccount) {
+    const account = getAccounts().find(a => a.username === sessionAccount);
+    if (account) {
+      activeAccount = sessionAccount;
+      activeSaveKey = ACCOUNT_SAVE_PREFIX + sessionAccount;
+    }
+  }
+  loadState();
+  preloadImgs();
+  bindEvents();
+  setBg('lobby');
+  renderAll();
+  updateAccountButton();
+  lobbyLoop();
+  if (!activeAccount) openAuthModal(getAccounts().length ? 'login' : 'register');
 };
 </script>
 </body>
